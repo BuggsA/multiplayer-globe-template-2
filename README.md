@@ -1,48 +1,131 @@
-# Multiplayer Globe App
+# Spellforge Clash
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cloudflare/templates/tree/main/multiplayer-globe-template)
+A single-player collectible card game with deckbuilding, pack opening, and a campaign against AI opponents. 100% original IP — original world, factions, cards, and art.
 
-![Multiplayer Globe Template Preview](https://imagedelivery.net/wSMYJvS3Xw-n339CbDyDIA/43100bd9-8e11-4c20-cc00-3bec86253f00/public)
+## Quickstart
 
-<!-- dash-content-start -->
-
-Using the power of [Durable Objects](https://developers.cloudflare.com/durable-objects/), this example shows website visitor locations in real-time. Anyone around the world visiting the [demo website](https://multiplayer-globe-template.templates.workers.dev) will be displayed as a dot on the globe! This template is powered by [PartyKit](https://www.partykit.io/).
-
-## How It Works
-
-Each time someone visits the page, a WebSocket connection is opened with a Durable Object that manages the state of the globe. Visitors are placed on the globe based on the geographic location of their IP address, which is exposed as a [property on the initial HTTP request](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties) that establishes the WebSocket connection.
-
-The Durable Object instance that manages the state of the globe runs in one location, and handles all incoming WebSocket connections. When a new connection is established, the Durable Object broadcasts the location of the new visitor to all other active visitors, and the client adds the new visitor to the globe visualization. When someone leaves the page and their connection is closed, the Durable Object similarly broadcasts their removal. The Durable Object instance remains active as long as there is at least one open connection. If all open connections are closed, the Durable Object instance is purged from memory and remains inactive until a new visitor lands on the page, opens a connection, and restarts the lifecycle.
-
-## More on Durable Objects
-
-In this template, only one Durable Object instance is created, since all visitors should see updates from all other visitors, everywhere in the world. A more complex version of this application could instead show a map of the country the visitor is located in, and only display markers for other visitors who are located in the same country. In this case, a Durable Object instance would be created for each country, and the client would connect to and receive updates from the Durable Object instance corresponding to the visitor's country.
-
-For this example, Durable Objects are used for synchronizing but not storing state. Since visitor connections are ephemeral, and tied to the in-memory lifespan of the Durable Object instance, there's no need to use persistent storage. However, a more complex version of this application could display the all-time visitor count, which needs to be persisted beyond the in-memory lifespan of the Durable Object. In this case, the Durable Object code would use the [Durable Object Storage API](https://developers.cloudflare.com/durable-objects/api/storage-api/) to persist the value of the counter.
-
-<!-- dash-content-end -->
-
-## Getting Started
-
-Outside of this repo, you can start a new project with this template using [C3](https://developers.cloudflare.com/pages/get-started/c3/) (the `create-cloudflare` CLI):
-
-```
-npm create cloudflare@latest -- --template=cloudflare/templates/multiplayer-globe-template
+```bash
+npm install
+npm run dev       # start the Vite dev server
+npm run demo      # watch an AI vs AI match in the terminal
+npm run validate  # validate the card library
+npm test          # run the engine test suite
+npm run build     # production build
 ```
 
-A live public deployment of this template is available at [https://multiplayer-globe-template.templates.workers.dev](https://multiplayer-globe-template.templates.workers.dev)
+## World & Factions
 
-## Setup Steps
+**Aethermoor** — a realm where five elemental factions vie for dominance.
 
-1. Install the project dependencies with a package manager of your choice:
-   ```bash
-   npm install
-   ```
-2. Deploy the project
-   ```bash
-   npx wrangler deploy
-   ```
-3. And monitor your workers!
-   ```bash
-   npx wrangler tail
-   ```
+| Faction | Element | Style | Color |
+|---|---|---|---|
+| **Embercrest** | Fire | Aggressive — burn and fast creatures | Red |
+| **Tidewarden** | Water | Control — tough defenders, healing | Blue |
+| **Stonehaven** | Earth | Ramp — slow start, massive late threats | Brown |
+| **Galewing** | Wind | Tempo/Swarm — cheap Swift creatures | Cyan |
+| **Voidthorn** | Shadow | Disruption/Value — Drain, Pierce, removal | Purple |
+
+**Element cycle** (each faction deals +2 damage in combat against the next):
+```
+Embercrest → Galewing → Stonehaven → Voidthorn → Tidewarden → Embercrest
+```
+
+## Core Rules
+
+- Both heroes start at **30 life**. Reduce the opponent to 0 to win.
+- **Mana**: starts at 1 crystal, +1 per turn (max 10), fully refills each turn.
+- **Turn order**: draw a card → play cards → attack → end turn.
+- **Creatures**: have Power (attack) and Health; persist on board (max 6 per side).
+- **Summoning sickness**: creatures can't attack the turn they're played (unless Swift).
+- **Combat**: each creature deals Power damage to its target; both trade in creature vs creature. Favoured element deals +2.
+- **Fatigue**: drawing from an empty deck deals escalating damage (1, 2, 3…).
+
+## Keyword Reference
+
+| Keyword | Effect |
+|---|---|
+| **Guard** | Must be attacked before other targets or the hero |
+| **Swift** | No summoning sickness — can attack the turn played |
+| **Burst N** | Deals N damage to a chosen target on play |
+| **Mend N** | Restores N life to your hero on play |
+| **Rally N** | Gives all your other creatures +N Power on play |
+| **Pierce** | Excess combat damage carries through to the enemy hero |
+| **Ward** | Absorbs the first instance of damage (then gone) |
+| **Drain** | When this creature deals combat damage, heal your hero for that amount |
+| **Echo** | Repeats all on-play effects a second time |
+
+## Adding Cards
+
+Edit `src/data/cards.ts`. Each card follows this schema:
+
+```ts
+{
+  id: 'unique_id',
+  name: 'Card Name',
+  faction: 'embercrest',    // or tidewarden / stonehaven / galewing / voidthorn / neutral
+  cost: 3,
+  type: 'creature',         // or 'spell'
+  power: 3,                 // creatures only
+  health: 4,                // creatures only
+  rarity: 'common',         // common / rare / epic / legendary
+  keywords: [{ tag: 'swift' }, { tag: 'burst', amount: 2 }],
+  effects: [],              // for spells: [{ type: 'damage', amount: 3, target: 'chosen' }]
+  flavorText: 'One line of flavor.',
+}
+```
+
+Run `npm run validate` after adding cards to catch errors and flag stat outliers.
+
+## Adding Keywords
+
+1. Add the tag to `KeywordDef` union in `src/engine/types.ts`
+2. Handle it in `src/engine/effects.ts` (`resolveOnPlayKeywords`) for on-play effects
+3. Handle it in `src/engine/combat.ts` for combat effects
+4. Add it to the validation whitelist in `src/engine/validation.ts`
+
+## Project Structure
+
+```
+src/
+  engine/
+    types.ts        — all type definitions
+    factions.ts     — faction names, colors, element cycle
+    rng.ts          — seeded PRNG + shuffle
+    state.ts        — game state creation, turn management
+    combat.ts       — combat resolution (damage, Ward, Pierce, Drain)
+    effects.ts      — keyword & spell effect interpreter
+    actions.ts      — playCard, attack, endTurn
+    ai.ts           — AI opponent (passive / greedy / lookahead tiers)
+    validation.ts   — card data validator + balance checker
+  data/
+    cards.ts        — full card library
+  main.tsx          — React entry point (UI built in Phase 2+)
+tests/
+  combat.test.ts    — combat, element bonus, Pierce, Ward, Drain, Guard
+  keywords.test.ts  — all keyword effects + spells
+  actions.test.ts   — turn loop, mana, fatigue, board limits, AI smoke test
+scripts/
+  demo.ts           — CLI AI-vs-AI game demo
+  validate-cards.ts — card library validation script
+```
+
+## Build Phases
+
+| Phase | Status | Deliverable |
+|---|---|---|
+| **1 — Engine** | ✅ Complete | TS engine, 30+ cards, Vitest suite, CLI demo |
+| **2 — Playable UI** | ⏳ Next | React board, clickable combat, greedy AI |
+| **3 — Collection / Packs** | ⏳ | Pack opening, deckbuilder, token economy, save system |
+| **4 — Art Engine** | ⏳ | Procedural SVG card art, animations, faction theming |
+| **5 — Campaign + Balance** | ⏳ | 8–12 boss campaign, AI tiers, 100+ cards |
+| **6 — Polish** | ⏳ | Settings, How-to-Play, a11y, README, CREDITS |
+
+## What's Next (after Phase 6)
+
+- **Draft mode** — limited format with pack-based deck construction
+- **Ranked ladder** — ELO-based seasonal ladder with cosmetic rewards
+- **More factions** — expand beyond 5 elements (dual-faction cards, splash splashing)
+- **Online play** — WebSocket multiplayer via Cloudflare Workers
+- **AI-art upgrade** — opt-in script to generate card illustrations via image API
+- **Replay system** — record + replay match replays
+- **Daily challenge** — seeded daily puzzle duel with unique rewards
